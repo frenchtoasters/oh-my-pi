@@ -157,6 +157,14 @@ describe("AgentSession compaction Copilot initiator attribution", () => {
 		}
 	}
 
+	// Gateways such as LiteLLM group requests by session id, so summary calls must carry it.
+	function expectSessionId(capturedOptions: Array<SimpleStreamOptions | undefined>, expected: string) {
+		expect(capturedOptions.length).toBeGreaterThan(0);
+		for (const options of capturedOptions) {
+			expect(options?.sessionId).toBe(expected);
+		}
+	}
+
 	async function triggerAutoCompaction(
 		session: Pick<AgentSession, "agent" | "subscribe">,
 		model: { api: string; provider: string; id: string; contextWindow: number },
@@ -204,6 +212,7 @@ describe("AgentSession compaction Copilot initiator attribution", () => {
 		expect(model.id).toBe("gpt-4o");
 		expectNoForcedCopilotHeader(model);
 		expectInitiatorOverride(capturedOptions, undefined);
+		expectSessionId(capturedOptions, session.sessionId);
 	});
 
 	it("uses agent attribution for main-session auto-compaction", async () => {
@@ -217,6 +226,7 @@ describe("AgentSession compaction Copilot initiator attribution", () => {
 		expect(model.id).toBe("gpt-4o");
 		expectNoForcedCopilotHeader(model);
 		expectInitiatorOverride(capturedOptions, "agent");
+		expectSessionId(capturedOptions, session.sessionId);
 	});
 
 	it("keeps subagent manual compaction user-attributed", async () => {

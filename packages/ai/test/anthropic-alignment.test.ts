@@ -615,6 +615,26 @@ describe("Anthropic request fingerprint alignment", () => {
 		);
 	});
 
+	it("sends x-litellm-session-id only to non-Anthropic endpoints without cloaking", () => {
+		const litellmModel: Model<"anthropic-messages"> = {
+			...ANTHROPIC_MODEL,
+			provider: "nmc-prod",
+			baseUrl: "https://litellm.example.com/",
+		};
+		const headerFor = (model: Model<"anthropic-messages">, apiKey: string, isOAuth?: boolean) =>
+			buildAnthropicClientOptions({ model, apiKey, isOAuth, sessionId: "session-123" }).defaultHeaders[
+				"x-litellm-session-id"
+			];
+
+		// Same session id on every request lets LiteLLM group them into one session.
+		expect(headerFor(litellmModel, "sk-litellm")).toBe("session-123");
+		// Cloaked requests must stay indistinguishable from Claude Code.
+		expect(headerFor(litellmModel, "sk-litellm", true)).toBeUndefined();
+		expect(headerFor(litellmModel, "sk-ant-oat-test")).toBeUndefined();
+		// Never leak the session id to Anthropic itself.
+		expect(headerFor(ANTHROPIC_MODEL, "sk-ant-api-test")).toBeUndefined();
+	});
+
 	it("uses Cloudflare AI Gateway authorization without Anthropic credential headers", () => {
 		const options = buildAnthropicClientOptions({
 			model: CLOUDFLARE_ANTHROPIC_MODEL,

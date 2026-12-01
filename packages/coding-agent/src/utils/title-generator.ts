@@ -88,6 +88,7 @@ ${truncatedMessage}
 				apiKey,
 				maxTokens: 30,
 				disableReasoning: true,
+				sessionId,
 			},
 		);
 

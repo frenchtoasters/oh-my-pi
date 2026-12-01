@@ -504,6 +504,8 @@ export type AnthropicClientOptionsArgs = {
 	dynamicHeaders?: Record<string, string>;
 	isOAuth?: boolean;
 	hasTools?: boolean;
+	/** Sent as `x-litellm-session-id` to non-Anthropic, non-OAuth endpoints so LiteLLM groups requests per session. */
+	sessionId?: string;
 };
 
 export type AnthropicClientOptionsResult = {
@@ -906,6 +908,7 @@ export const streamAnthropic: StreamFunction<"anthropic-messages"> = (
 					dynamicHeaders: undefined,
 					isOAuth: options?.isOAuth,
 					hasTools: !!context.tools?.length,
+					sessionId: options?.sessionId,
 				});
 				client = created.client;
 				isOAuthToken = created.isOAuthToken;
@@ -1334,6 +1337,7 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 		dynamicHeaders,
 		hasTools = false,
 		isOAuth,
+		sessionId,
 	} = args;
 	const compat = getAnthropicCompat(model);
 	const needsInterleavedBeta = interleavedThinking && !supportsAdaptiveThinkingDisplay(model.id);
@@ -1342,6 +1346,9 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 	const baseUrl = resolveAnthropicBaseUrl(model);
 	const foundryCustomHeaders = resolveAnthropicCustomHeaders(model);
 	const tlsFetchOptions = buildClaudeCodeTlsFetchOptions(model, baseUrl);
+	// Cloaked (OAuth) requests must look like Claude Code, so they never get the LiteLLM header.
+	const sessionHeaders =
+		sessionId && !oauthToken && !isAnthropicApiBaseUrl(baseUrl) ? { "x-litellm-session-id": sessionId } : undefined;
 
 	const betaFeatures = [...extraBetas];
 	if (needsFineGrainedToolStreamingBeta) {
@@ -1357,7 +1364,7 @@ export function buildAnthropicClientOptions(args: AnthropicClientOptionsArgs): A
 		isOAuth: oauthToken,
 		extraBetas: betaFeatures,
 		stream,
-		modelHeaders: mergeHeaders(model.headers, foundryCustomHeaders, headers, dynamicHeaders),
+		modelHeaders: mergeHeaders(sessionHeaders, model.headers, foundryCustomHeaders, headers, dynamicHeaders),
 		isCloudflareAiGateway: model.provider === "cloudflare-ai-gateway",
 	});
 

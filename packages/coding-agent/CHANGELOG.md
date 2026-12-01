@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- Fixed session title generation, compaction, and branch summary requests being sent without the session ID. LiteLLM now groups these requests with the rest of the session instead of giving each one its own session.
 - Fixed the sandbox network proxy for allowlist profiles (such as `librarian` and `init`) staying alive until process exit when an agent session failed to start after launching it
 - Fixed disposing an agent session twice shutting down a sandbox network proxy that another session with the same host list was still using
 - Fixed a `session_shutdown` extension hook that never returns keeping the sandbox network proxy alive after every session using it was closed

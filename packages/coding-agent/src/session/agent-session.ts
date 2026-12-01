@@ -4453,6 +4453,7 @@ export class AgentSession {
 						promptOverride: hookPrompt,
 						extraContext: hookContext,
 						remoteInstructions: this.#baseSystemPrompt.join("\n\n"),
+						sessionId: this.sessionId,
 					},
 				);
 				summary = result.summary;
@@ -5593,6 +5594,7 @@ export class AgentSession {
 								extraContext: hookContext,
 								remoteInstructions: this.#baseSystemPrompt.join("\n\n"),
 								initiatorOverride: "agent",
+								sessionId: this.sessionId,
 							});
 							break;
 						} catch (error) {
@@ -7225,6 +7227,7 @@ export class AgentSession {
 				signal: this.#branchSummaryAbortController.signal,
 				customInstructions: options.customInstructions,
 				reserveTokens: branchSummarySettings.reserveTokens,
+				sessionId: this.sessionId,
 			});
 			this.#branchSummaryAbortController = undefined;
 			if (result.aborted) {
