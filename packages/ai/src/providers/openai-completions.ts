@@ -991,7 +991,7 @@ function buildParams(
 			};
 		}
 	} else if (
-		compat.thinkingFormat === "anthropic-extended-thinking" &&
+		compat.thinkingFormat === "openai" &&
 		options?.reasoning &&
 		!options?.disableReasoning &&
 		model.reasoning &&
