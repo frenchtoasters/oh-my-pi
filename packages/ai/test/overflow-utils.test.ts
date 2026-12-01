@@ -35,6 +35,22 @@ describe("isContextOverflow - model_context_window_exceeded", () => {
 	});
 });
 
+describe("isContextOverflow - vLLM", () => {
+	it("detects the input-length overflow error", () => {
+		const message = createErrorMessage(
+			"400 Input length (131103) exceeds model's maximum context length (131072). (type=BadRequestError)",
+		);
+		expect(isContextOverflow(message)).toBe(true);
+	});
+
+	it("detects the prompt-tokens overflow error", () => {
+		const message = createErrorMessage(
+			"400 This model's maximum context length is 131072 tokens. However, your prompt contains 131445 input tokens, which exceeds this limit even when max_tokens is 0.",
+		);
+		expect(isContextOverflow(message)).toBe(true);
+	});
+});
+
 describe("isContextOverflow - HTTP 413 variants", () => {
 	it("detects generic 413 payload-too-large errors", () => {
 		const message = createErrorMessage("413 Request Entity Too Large: payload too large for request body");

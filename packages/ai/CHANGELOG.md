@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Fixed vLLM's `Input length (N) exceeds model's maximum context length (M)` error not being detected as a context overflow. The session now compacts and retries instead of ending the run.
 - Fixed `tool_choice: "none"` being sent when the resolved `tools` array is empty, which caused LiteLLM/Bedrock 400 errors ([#1227](https://github.com/can1357/oh-my-pi/issues/1227))
 - Fixed OpenAI-compatible streaming usage parsing to read Vertex/Gemini cache hits reported in `cachedContentTokenCount`, so `cacheRead` and derived cost reflect prompt caching through gateways fronting Vertex AI (upstream [#9713](https://github.com/can1357/oh-my-pi/issues/9713))
 - Fixed cache-write pricing to honor the Anthropic 5m/1h TTL split, billing 1h writes at 2x the input rate and pricing any remainder the breakdown omits at the flat rate instead of making it free (upstream [#9691](https://github.com/can1357/oh-my-pi/pull/9691))
