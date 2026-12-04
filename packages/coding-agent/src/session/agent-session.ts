@@ -177,7 +177,7 @@ import type {
 	SessionContext,
 	SessionManager,
 } from "./session-manager";
-import { getLatestCompactionEntry } from "./session-manager";
+import { getLatestCompactionEntry, setMessageEntryId } from "./session-manager";
 import { ToolChoiceQueue } from "./tool-choice-queue";
 
 /** Session-specific events that extend the core AgentEvent */
@@ -992,7 +992,7 @@ export class AgentSession {
 								const injection = this.#getTtsrInjectionContent();
 								if (injection) {
 									const details = { rules: injection.rules.map(rule => rule.name) };
-									this.agent.appendMessage({
+									const ttsrMessage: CustomMessage = {
 										role: "custom",
 										customType: "ttsr-injection",
 										content: injection.content,
@@ -1000,14 +1000,16 @@ export class AgentSession {
 										details,
 										attribution: "agent",
 										timestamp: Date.now(),
-									});
-									this.sessionManager.appendCustomMessageEntry(
+									};
+									this.agent.appendMessage(ttsrMessage);
+									const entryId = this.sessionManager.appendCustomMessageEntry(
 										"ttsr-injection",
 										injection.content,
 										false,
 										details,
 										"agent",
 									);
+									setMessageEntryId(ttsrMessage, entryId);
 									this.#markTtsrInjected(details.rules);
 								}
 								try {
@@ -1045,13 +1047,14 @@ export class AgentSession {
 			// Check if this is a hook/custom message
 			if (event.message.role === "hookMessage" || event.message.role === "custom") {
 				// Persist as CustomMessageEntry
-				this.sessionManager.appendCustomMessageEntry(
+				const entryId = this.sessionManager.appendCustomMessageEntry(
 					event.message.customType,
 					event.message.content,
 					event.message.display,
 					event.message.details,
 					event.message.attribution ?? "agent",
 				);
+				setMessageEntryId(event.message, entryId);
 				if (event.message.role === "custom" && event.message.customType === "ttsr-injection") {
 					this.#markTtsrInjected(this.#extractTtsrRuleNames(event.message.details));
 				}
@@ -3604,12 +3607,15 @@ export class AgentSession {
 				return;
 			}
 			this.agent.appendMessage(appMessage);
-			this.sessionManager.appendCustomMessageEntry(
-				message.customType,
-				message.content,
-				message.display,
-				message.details,
-				message.attribution ?? "agent",
+			setMessageEntryId(
+				appMessage,
+				this.sessionManager.appendCustomMessageEntry(
+					message.customType,
+					message.content,
+					message.display,
+					message.details,
+					message.attribution ?? "agent",
+				),
 			);
 			return;
 		}
@@ -3620,12 +3626,15 @@ export class AgentSession {
 		}
 
 		this.agent.appendMessage(appMessage);
-		this.sessionManager.appendCustomMessageEntry(
-			message.customType,
-			message.content,
-			message.display,
-			message.details,
-			message.attribution ?? "agent",
+		setMessageEntryId(
+			appMessage,
+			this.sessionManager.appendCustomMessageEntry(
+				message.customType,
+				message.content,
+				message.display,
+				message.details,
+				message.attribution ?? "agent",
+			),
 		);
 	}
 
@@ -4846,7 +4855,7 @@ export class AgentSession {
 			this.sessionManager.branchWithSummary(null, report, { startedAt: checkpointState.startedAt });
 		}
 		const details = { startedAt: checkpointState.startedAt, rewoundAt: new Date().toISOString() };
-		this.agent.appendMessage({
+		const rewindMessage: CustomMessage = {
 			role: "custom",
 			customType: "rewind-report",
 			content: report,
@@ -4854,8 +4863,12 @@ export class AgentSession {
 			details,
 			attribution: "agent",
 			timestamp: Date.now(),
-		});
-		this.sessionManager.appendCustomMessageEntry("rewind-report", report, false, details, "agent");
+		};
+		this.agent.appendMessage(rewindMessage);
+		setMessageEntryId(
+			rewindMessage,
+			this.sessionManager.appendCustomMessageEntry("rewind-report", report, false, details, "agent"),
+		);
 		this.#checkpointState = undefined;
 		this.#pendingRewindReport = undefined;
 	}

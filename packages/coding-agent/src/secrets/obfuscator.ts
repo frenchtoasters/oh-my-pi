@@ -1,5 +1,5 @@
 import type { Message, TextContent } from "@oh-my-pi/pi-ai";
-import type { SessionContext } from "../session/session-manager";
+import { getMessageEntryId, type SessionContext, setMessageEntryId } from "../session/session-manager";
 import { compileSecretRegex } from "./regex";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -204,7 +204,13 @@ export function deobfuscateSessionContext(
 ): SessionContext {
 	if (!obfuscator?.hasSecrets()) return sessionContext;
 	const messages = obfuscator.deobfuscateObject(sessionContext.messages);
-	return messages === sessionContext.messages ? sessionContext : { ...sessionContext, messages };
+	if (messages === sessionContext.messages) return sessionContext;
+	// deobfuscateObject maps index-for-index, so copied messages keep their session entry ids.
+	for (let i = 0; i < messages.length; i++) {
+		const id = getMessageEntryId(sessionContext.messages[i]);
+		if (id !== undefined && messages[i] !== sessionContext.messages[i]) setMessageEntryId(messages[i], id);
+	}
+	return { ...sessionContext, messages };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

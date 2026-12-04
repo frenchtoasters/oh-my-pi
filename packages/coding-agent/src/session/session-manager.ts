@@ -310,6 +310,28 @@ function generateId(byId: { has(id: string): boolean }): string {
 	return Snowflake.next(); // fallback to full snowflake id
 }
 
+/**
+ * Session entry id for each context message object, keyed by object identity.
+ * Filled when a message is appended and when buildSessionContext projects entries,
+ * so context transforms can address messages by a stable, persisted id.
+ */
+const messageEntryIds = new WeakMap<AgentMessage, string>();
+
+/** Session entry id that produced `message`, or undefined for messages that were never persisted. */
+export function getMessageEntryId(message: AgentMessage): string | undefined {
+	return messageEntryIds.get(message);
+}
+
+/** Record that `message` is the in-memory form of entry `entryId`, for messages persisted by content or copied. */
+export function setMessageEntryId(message: AgentMessage, entryId: string): void {
+	messageEntryIds.set(message, entryId);
+}
+
+function tagMessage<T extends AgentMessage>(message: T, entryId: string): T {
+	messageEntryIds.set(message, entryId);
+	return message;
+}
+
 /** Migrate v1 → v2: add id/parentId tree structure. Mutates in place. */
 function migrateV1ToV2(entries: FileEntry[]): void {
 	const ids = new Set<string>();
@@ -632,20 +654,23 @@ export function buildSessionContext(
 
 	const appendMessage = (entry: SessionEntry) => {
 		if (entry.type === "message") {
-			messages.push(entry.message);
+			messages.push(tagMessage(entry.message, entry.id));
 		} else if (entry.type === "custom_message") {
 			messages.push(
-				createCustomMessage(
-					entry.customType,
-					entry.content,
-					entry.display,
-					entry.details,
-					entry.timestamp,
-					entry.attribution,
+				tagMessage(
+					createCustomMessage(
+						entry.customType,
+						entry.content,
+						entry.display,
+						entry.details,
+						entry.timestamp,
+						entry.attribution,
+					),
+					entry.id,
 				),
 			);
 		} else if (entry.type === "branch_summary" && entry.summary) {
-			messages.push(createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp));
+			messages.push(tagMessage(createBranchSummaryMessage(entry.summary, entry.fromId, entry.timestamp), entry.id));
 		}
 	};
 
@@ -668,11 +693,14 @@ export function buildSessionContext(
 
 		// Emit summary first
 		messages.push(
-			createCompactionSummaryMessage(
-				compaction.summary,
-				compaction.tokensBefore,
-				compaction.timestamp,
-				compaction.shortSummary,
+			tagMessage(
+				createCompactionSummaryMessage(
+					compaction.summary,
+					compaction.tokensBefore,
+					compaction.timestamp,
+					compaction.shortSummary,
+				),
+				compaction.id,
 			),
 		);
 
@@ -2642,6 +2670,7 @@ export class SessionManager {
 			message,
 		};
 		this.#appendEntry(entry);
+		tagMessage(message, entry.id);
 		return entry.id;
 	}
 
