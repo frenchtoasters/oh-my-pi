@@ -162,14 +162,6 @@ import {
 } from "./compaction";
 import { DEFAULT_PRUNE_CONFIG, pruneToolOutputs } from "./compaction/pruning";
 import {
-	applyPruneState,
-	computePruneState,
-	createEmptyPruneState,
-	type PruneConfig,
-	type PruneState,
-} from "./compaction/strategies/prune-state.js";
-import { composeTransforms } from "./compaction/transform-compose";
-import {
 	type BashExecutionMessage,
 	type CompactionSummaryMessage,
 	type CustomMessage,
@@ -562,39 +554,6 @@ export class AgentSession {
 	// Extension system
 	#extensionRunner: ExtensionRunner | undefined = undefined;
 	#turnIndex = 0;
-	#pruneState: PruneState = createEmptyPruneState();
-	#frozenBeforeIndex = 0;
-	#pruneConfig: PruneConfig = {
-		deduplication: {
-			protectedTools: ["task", "skill", "todowrite", "todoread", "write", "edit", "read"],
-			protectedFilePatterns: [],
-			// Reduced from 6 to 2 — shorter window removes stale duplicates earlier,
-			// improving cache hit rate without impacting recent context stability
-			turnProtectionTurns: 2,
-		},
-		purgeErrors: {
-			turnThreshold: 2,
-			protectedTools: ["task", "skill", "todowrite", "todoread", "write", "edit", "read"],
-		},
-		supersedeWrites: {
-			protectedFilePatterns: [],
-			writeTools: ["write", "edit"],
-			readTools: ["read"],
-		},
-		supersedeReads: {
-			writeTools: ["write", "edit"],
-			readTools: ["read"],
-			turnProtection: 3,
-		},
-		collapseBashRetries: {
-			minConsecutiveFailures: 2,
-			turnProtection: 2,
-		},
-		directoryListingExpiry: {
-			turnThreshold: 3,
-			readTools: ["read"],
-		},
-	};
 
 	#skills: Skill[];
 	#skillWarnings: SkillWarning[];
@@ -713,12 +672,6 @@ export class AgentSession {
 		this.#validateRetryFallbackChains();
 		this.#toolRegistry = config.toolRegistry ?? new Map();
 		this.#transformContext = config.transformContext ?? (messages => messages);
-		// Context pruning: apply the pre-computed prune state on each transformContext call.
-		// State is recomputed at agent_start and after compaction (when cache is already cold).
-		// NOT recomputed at turn_end — keeping it stable within an agent loop maximizes cache hits.
-		const pruningTransform = (messages: AgentMessage[]) => applyPruneState(messages, this.#pruneState);
-		const existingTransform = this.#transformContext;
-		this.#transformContext = composeTransforms([existingTransform, pruningTransform]);
 		this.agent.transformContext = this.#transformContext;
 		this.#onPayload = config.onPayload;
 		this.#onResponse = config.onResponse;
@@ -1939,23 +1892,11 @@ export class AgentSession {
 		}
 	}
 
-	/** Recompute the stored prune state from the current message history. */
-	#recomputePruneState(): void {
-		this.#pruneState = computePruneState(
-			this.agent.state.messages,
-			this.#turnIndex,
-			this.#pruneConfig,
-			this.#frozenBeforeIndex,
-		);
-	}
-
 	/** Emit extension events based on session events */
 	async #emitExtensionEvent(event: AgentSessionEvent): Promise<void> {
 		if (!this.#extensionRunner) return;
 		if (event.type === "agent_start") {
 			this.#turnIndex = 0;
-			this.#frozenBeforeIndex = this.agent.state.messages.length;
-			this.#recomputePruneState();
 			await this.#extensionRunner.emit({ type: "agent_start" });
 		} else if (event.type === "agent_end") {
 			await this.#extensionRunner.emit({ type: "agent_end", messages: event.messages });
@@ -4480,8 +4421,6 @@ export class AgentSession {
 			const newEntries = this.sessionManager.getEntries();
 			const sessionContext = this.buildDisplaySessionContext();
 			this.agent.replaceMessages(sessionContext.messages);
-			this.#frozenBeforeIndex = this.agent.state.messages.length;
-			this.#recomputePruneState();
 			this.#syncTodoPhasesFromBranch();
 
 			// Get the saved compaction entry for the hook
@@ -5691,8 +5630,6 @@ export class AgentSession {
 			const newEntries = this.sessionManager.getEntries();
 			const sessionContext = this.buildDisplaySessionContext();
 			this.agent.replaceMessages(sessionContext.messages);
-			this.#frozenBeforeIndex = this.agent.state.messages.length;
-			this.#recomputePruneState();
 			this.#syncTodoPhasesFromBranch();
 
 			// Get the saved compaction entry for the hook

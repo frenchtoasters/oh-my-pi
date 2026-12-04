@@ -48,6 +48,10 @@
 - Fixed loop mode submitting the next prompt while a background async-job delivery turn (idle flush) was still pending, which could cause the job result to be silently dropped and make the session appear to keep firing while work was ongoing ([#1294](https://github.com/can1357/oh-my-pi/issues/1294))
 - Fixed `/review` counting a file twice when reviewing uncommitted changes and the file had both staged and unstaged edits, which inflated the changed-file count and split one file's changes across two entries
 
+### Removed
+
+- Removed the per-request prune-state strategies (deduplication, error purge, supersede writes, stale-read, bash-retry, and directory-listing expiry) and their `composeTransforms` wrapper. Since the freeze-prefix change they froze the whole history before every recompute, so they never changed a request. The `deduplicateToolCalls`, `purgeErrorInputs`, `supersedeWrites`, and `composeTransforms` exports are gone. Compaction and tool-output pruning are unchanged
+
 ### Added
 
 - Added freeze-prefix mechanism for prune state: messages in the stable prompt cache prefix are no longer retroactively modified by deduplication/error-purge/supersede-writes, improving Anthropic cache hit rate by ~5-10%
