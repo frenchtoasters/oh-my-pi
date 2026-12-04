@@ -8,6 +8,7 @@
 
 ### Added
 
+- Added a mapping between agent messages and acp-kernel core messages (`session/context-fold/messages.ts`). It keeps images, thinking signatures, tool-call arguments, and tool error flags unchanged, and a folded range becomes one hidden summary message. Nothing uses it yet
 - Added `getMessageEntryId(message)` to the session manager. It returns the id of the session entry that produced a context message, including compaction summaries, branch summaries, and custom messages, and the id stays the same after reload
 - Added a `bundled` skill source that loads the ponytail, statechart, technical-writing, and unslop skills from `packages/coding-agent/bundled/skills/`. It has the lowest priority, so a user, project, or other tool's skill with the same name replaces the bundled one. A `bun build --compile` binary does not include these files
 - Added `daybook.template` and `daybook.weeklyTemplate` settings: Obsidian templates used when `/daybook` creates a new daily / weekly note. Fills `{{title}}` and `{{date}}`, plus `{{start}}`, `{{end}}` and `{{days}}` (links to the week's daily notes) for weekly notes
