@@ -172,15 +172,10 @@ function applyKernelText(message: AgentMessage, projected: string, rendered: str
 			const images = message.content.filter(block => block.type === "image");
 			return { ...message, content: [{ type: "text", text: rendered }, ...images] };
 		}
-		case "assistant": {
-			// Thinking blocks must stay first for Anthropic, so the tag goes into the first text block.
-			const firstText = message.content.findIndex(block => block.type === "text");
-			if (firstText < 0 || prefix === undefined) return message;
-			const content = message.content.slice();
-			const block = content[firstText] as TextContent;
-			content[firstText] = { ...block, text: prefix + block.text };
-			return { ...message, content };
-		}
+		case "assistant":
+			// Never tag the model's own replies: a model that sees `<acp>` tags on its past turns
+			// copies them into new ones (seen in a live run). User refs and acp_status still address ranges.
+			return message;
 		default:
 			// Execution, summary, and file-mention messages render through convertToLlm templates;
 			// they keep their refs (foldable by range) but carry no visible tag.

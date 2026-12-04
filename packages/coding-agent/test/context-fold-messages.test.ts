@@ -127,7 +127,7 @@ describe("context-fold message mapping", () => {
 		for (const [i, m] of out.entries()) expect(m).toBe(messages[i]);
 	});
 
-	it("adds ref tags to user and assistant text without touching images, thinking, or tool arguments", () => {
+	it("adds ref tags to user text only, without touching assistant replies, images, thinking, or tool arguments", () => {
 		const messages = conversation();
 		const out = run(messages, "text-only");
 		expect(out).toHaveLength(messages.length);
@@ -139,14 +139,8 @@ describe("context-fold message mapping", () => {
 		const originalContent = (messages[0] as { content: unknown[] }).content;
 		expect(firstUser.content.slice(1) as unknown[]).toEqual(originalContent);
 
-		const toolTurn = out[1] as AssistantMessage;
-		const original = messages[1] as AssistantMessage;
-		expect(toolTurn.content[0]).toBe(original.content[0]);
-		expect(toolTurn.content.filter(b => b.type === "toolCall")).toEqual(
-			original.content.filter(b => b.type === "toolCall"),
-		);
-		const text = toolTurn.content.find(b => b.type === "text") as { text: string };
-		expect(text.text).toMatch(/^<acp [^>]*>m\d+<\/acp>\nreading both$/);
+		// The model would copy tags from its own past replies into new ones, so assistant messages pass through.
+		expect(out[1]).toBe(messages[1]);
 
 		expect(out[2]).toBe(messages[2]);
 		expect(out[3]).toBe(messages[3]);

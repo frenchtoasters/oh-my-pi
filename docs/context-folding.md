@@ -6,7 +6,7 @@ Folding is off by default. Turn it on with the `contextFold.enabled` setting (Se
 
 ## What changes when folding is on
 
-- Every model request runs through the kernel. User and assistant text get an `<acp ...>mNNNNN</acp>` ref tag, so the model can name a range. Tool calls and tool results are sent unchanged.
+- Every model request runs through the kernel. User text gets an `<acp ...>mNNNNN</acp>` ref tag, so the model can name a range; `acp_status` lists every range by ref. The model's own replies, tool calls, and tool results are sent unchanged, because a model that sees tags on its own replies copies them into new ones.
 - The `compress`, `decompress`, `search_context`, and `acp_status` tools are added to the default tool list.
 - When the context grows, the kernel asks the model to fold. omp sends that nudge as a hidden message at the end of the request. The system prompt does not change, so the provider's prompt cache stays valid.
 - Threshold and idle auto-compaction do not run. Overflow recovery and manual `/compact` still work.

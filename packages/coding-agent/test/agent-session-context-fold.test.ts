@@ -100,7 +100,7 @@ describe("AgentSession context folding", () => {
 		expect(calls[1].context.messages.map(firstText)).toEqual(["first question", "reply 1", "second question"]);
 	});
 
-	it("tags user and assistant text with refs and keeps the session id on every request", async () => {
+	it("tags user text with refs, leaves replies untagged, and keeps the session id on every request", async () => {
 		const { session, calls } = await createSession(true);
 		await session.prompt("first question");
 		await session.prompt("second question");
@@ -108,7 +108,9 @@ describe("AgentSession context folding", () => {
 		expect(calls).toHaveLength(2);
 		const texts = calls[1].context.messages.map(firstText);
 		expect(texts).toHaveLength(3);
-		for (const text of texts) expect(text).toMatch(REF_TAG);
+		expect(texts[0]).toMatch(REF_TAG);
+		expect(texts[1]).toBe("reply 1");
+		expect(texts[2]).toMatch(REF_TAG);
 		expect(texts.map(t => t.replace(REF_TAG, ""))).toEqual(["first question", "reply 1", "second question"]);
 		// LiteLLM groups requests by this id; folding must not drop it.
 		for (const call of calls) expect(call.options?.sessionId).toBe(session.sessionId);
