@@ -75,6 +75,7 @@
         "@slack/web-api": "catalog:",
         "@types/turndown": "catalog:",
         "@xterm/headless": "catalog:",
+        "acp-kernel": "workspace:*",
         "ajv": "catalog:",
         "chalk": "catalog:",
         "diff": "catalog:",
@@ -239,6 +240,10 @@
         "@oh-my-pi/pi-natives": "catalog:",
         "@types/bun": "catalog:",
       },
+    },
+    "vendor/acp-kernel": {
+      "name": "acp-kernel",
+      "version": "0.0.221",
     },
   },
   "overrides": {
@@ -652,6 +657,8 @@
     "@xmldom/xmldom": ["@xmldom/xmldom@0.8.15", "", {}, "sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA=="],
 
     "@xterm/headless": ["@xterm/headless@6.0.0", "", {}, "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw=="],
+
+    "acp-kernel": ["acp-kernel@workspace:vendor/acp-kernel"],
 
     "agent-base": ["agent-base@9.0.0", "", {}, "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA=="],
 

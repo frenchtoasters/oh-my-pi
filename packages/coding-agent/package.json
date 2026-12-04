@@ -63,6 +63,7 @@
 		"@sinclair/typebox": "catalog:",
 		"@types/turndown": "catalog:",
 		"@xterm/headless": "catalog:",
+		"acp-kernel": "workspace:*",
 		"ajv": "catalog:",
 		"chalk": "catalog:",
 		"diff": "catalog:",
