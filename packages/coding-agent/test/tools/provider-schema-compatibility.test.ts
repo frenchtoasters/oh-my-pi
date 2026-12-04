@@ -22,7 +22,8 @@ function createTestSession(): ToolSession {
 		hasUI: true,
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
-		settings: Settings.isolated(),
+		// Opt-in tools ship schemas too; enable them so every provider check covers them.
+		settings: Settings.isolated({ "contextFold.enabled": true }),
 	};
 }
 

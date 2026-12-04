@@ -260,6 +260,19 @@ describe("createTools", () => {
 		expect(names).toContain("search_tool_bm25");
 	});
 
+	it("adds the context-fold tools to a requested tool list only when contextFold.enabled", async () => {
+		const foldTools = ["compress", "decompress", "search_context", "acp_status"];
+		const withSettings = (overrides: Partial<Record<SettingPath, unknown>>) =>
+			createTestSession({ settings: createSettingsWithOverrides({ "plan.enabled": false, ...overrides }) });
+
+		const off = await createTools(withSettings({}), ["read"]);
+		expect(off.map(t => t.name)).toEqual(["read"]);
+		expect((await createTools(withSettings({}))).map(t => t.name)).not.toContain("compress");
+
+		const on = await createTools(withSettings({ "contextFold.enabled": true }), ["read"]);
+		expect(on.map(t => t.name)).toEqual(["read", ...foldTools]);
+	});
+
 	it("HIDDEN_TOOLS contains review tools", () => {
 		expect(Object.keys(HIDDEN_TOOLS).sort()).toEqual([
 			"exit_plan_mode",

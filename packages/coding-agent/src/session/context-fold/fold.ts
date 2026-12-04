@@ -17,12 +17,16 @@ import {
 	createInitialState,
 	defaultConfig,
 	type NudgeDecision,
+	renderNudgeText,
+	viableRanges,
 } from "acp-kernel";
 import { getMessageEntryId, type SessionEntry, type SessionManager } from "../session-manager";
 import { type CoreProjection, fromCoreMessages, toCoreMessages } from "./messages";
 
 /** customType of the session entries that persist the kernel state. */
 export const CONTEXT_FOLD_STATE_TYPE = "context-fold-state";
+/** customType of the hidden message that carries a kernel nudge to the model. */
+export const CONTEXT_FOLD_NUDGE_TYPE = "context-fold-nudge";
 
 const countTokens = (text: string): number => Math.ceil(text.length / 4);
 
@@ -132,7 +136,21 @@ export class ContextFold {
 		});
 		this.#state = turn.state;
 		this.#lastProjection = projection;
-		return { messages: fromCoreMessages(turn.messages, projection), nudge: turn.nudge };
+		const folded = fromCoreMessages(turn.messages, projection);
+		// The kernel throttles nudges by context growth; render one only when it asks. The nudge is a
+		// trailing hidden message, so the cached prefix and the system prompt stay unchanged.
+		if (turn.nudge?.shouldInject) {
+			turn.nudge.compressibleRanges = viableRanges(turn.nudge.compressibleRanges);
+			folded.push({
+				role: "custom",
+				customType: CONTEXT_FOLD_NUDGE_TYPE,
+				content: renderNudgeText(turn.nudge).text,
+				display: false,
+				attribution: "agent",
+				timestamp: Date.now(),
+			});
+		}
+		return { messages: folded, nudge: turn.nudge };
 	}
 
 	/** Append the state to the session when folds or refs changed since the last write. */

@@ -4534,6 +4534,8 @@ export class AgentSession {
 	/** Trigger idle compaction through the auto-compaction flow (with UI events). */
 	async runIdleCompaction(): Promise<void> {
 		if (this.isStreaming || this.isCompacting) return;
+		// Context folding replaces proactive compaction; the model folds context itself.
+		if (this.#contextFold) return;
 		// Run tool output pruning first — may reduce context enough to avoid compaction
 		const pruneResult = await this.#pruneToolOutputs();
 		// Re-check whether context still exceeds idle threshold after pruning
@@ -4807,6 +4809,8 @@ export class AgentSession {
 		}
 		const compactionSettings = this.settings.getGroup("compaction");
 		if (!compactionSettings.enabled || compactionSettings.strategy === "off") return;
+		// Context folding replaces threshold compaction. Overflow recovery (Case 1, above) still runs.
+		if (this.#contextFold) return;
 
 		// Case 2: Threshold - turn succeeded but context is getting large
 		// Skip if this was an error (non-overflow errors don't have usage data)

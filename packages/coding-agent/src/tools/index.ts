@@ -12,6 +12,7 @@ import type { InternalUrlRouter } from "../internal-urls";
 import { LspTool } from "../lsp";
 import type { PlanModeState } from "../plan-mode/state";
 import type { AgentRegistry } from "../registry/agent-registry";
+import type { ContextFold } from "../session/context-fold/fold";
 import type { CustomMessage } from "../session/messages";
 import type { ToolChoiceQueue } from "../session/tool-choice-queue";
 import { TaskTool } from "../task";
@@ -26,6 +27,7 @@ import { BashTool } from "./bash";
 import { BrowserTool } from "./browser";
 import { CalculatorTool } from "./calculator";
 import { type CheckpointState, CheckpointTool, RewindTool } from "./checkpoint";
+import { CONTEXT_FOLD_TOOL_NAMES, contextFoldToolFactories } from "./context-fold";
 import { DebugTool } from "./debug";
 import { EvalTool } from "./eval";
 import { resolveEvalBackends } from "./eval-backends";
@@ -69,6 +71,7 @@ export * from "./bash";
 export * from "./browser";
 export * from "./calculator";
 export * from "./checkpoint";
+export * from "./context-fold";
 export * from "./debug";
 export * from "./eval";
 export * from "./exit-plan-mode";
@@ -153,6 +156,8 @@ export interface ToolSession {
 	getSessionId?: () => string | null;
 	/** Get Hindsight runtime state for this agent session. */
 	getHindsightSessionState?: () => HindsightSessionState | undefined;
+	/** Get the context-fold state for this agent session (set when `contextFold.enabled`). */
+	getContextFold?: () => ContextFold | undefined;
 	/** Agent identity used for IRC routing. Returns the registry id (e.g. "0-Main", "0-AuthLoader"). */
 	getAgentId?: () => string | null;
 	/** Look up a registered tool by name (used by the eval js backend's tool bridge). */
@@ -320,6 +325,7 @@ export const BUILTIN_TOOLS: Record<string, ToolFactory> = {
 	retain: s => HindsightRetainTool.createIf(s),
 	recall: s => HindsightRecallTool.createIf(s),
 	reflect: s => HindsightReflectTool.createIf(s),
+	...contextFoldToolFactories,
 };
 
 export const HIDDEN_TOOLS: Record<string, ToolFactory> = {
@@ -400,6 +406,11 @@ export async function createTools(session: ToolSession, toolNames?: string[]): P
 		}
 		if (session.settings.get("memory.backend") === "hindsight") {
 			for (const name of ["recall", "retain", "reflect"]) {
+				if (!requestedTools.includes(name)) requestedTools.push(name);
+			}
+		}
+		if (session.settings.get("contextFold.enabled")) {
+			for (const name of CONTEXT_FOLD_TOOL_NAMES) {
 				if (!requestedTools.includes(name)) requestedTools.push(name);
 			}
 		}

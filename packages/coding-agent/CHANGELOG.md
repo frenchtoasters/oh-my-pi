@@ -8,6 +8,7 @@
 
 ### Added
 
+- Added the `compress`, `decompress`, `search_context`, and `acp_status` tools. They are added to the default tool list when `contextFold.enabled` is on: the model folds message ranges into its own summaries, restores a block's original content, searches folded blocks, and lists compressible ranges. The kernel's nudge is sent as a hidden trailing message when it asks the model to fold. Threshold and idle auto-compaction are skipped while folding is on; overflow recovery still compacts
 - Added the `contextFold.enabled` setting (default off). When on, every model request runs through the vendored acp-kernel. The kernel adds `<acp>` ref tags to user and assistant text, replaces folded ranges with their summaries, and records its state in `context-fold-state` session entries so folds survive reload, tree navigation, and session switches. Requests still carry the session id
 - Added a mapping between agent messages and acp-kernel core messages (`session/context-fold/messages.ts`). It keeps images, thinking signatures, tool-call arguments, and tool error flags unchanged, and a folded range becomes one hidden summary message. Nothing uses it yet
 - Added `getMessageEntryId(message)` to the session manager. It returns the id of the session entry that produced a context message, including compaction summaries, branch summaries, and custom messages, and the id stays the same after reload

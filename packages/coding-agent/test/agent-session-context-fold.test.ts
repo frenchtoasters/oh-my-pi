@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as path from "node:path";
-import { Agent } from "@oh-my-pi/pi-agent-core";
-import { type Context, getBundledModel, type SimpleStreamOptions } from "@oh-my-pi/pi-ai";
+import { Agent, type AgentTool } from "@oh-my-pi/pi-agent-core";
+import type { AssistantMessage, Context, SimpleStreamOptions } from "@oh-my-pi/pi-ai";
+import * as ai from "@oh-my-pi/pi-ai";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
@@ -10,8 +11,13 @@ import { AuthStorage } from "@oh-my-pi/pi-coding-agent/session/auth-storage";
 import { CONTEXT_FOLD_STATE_TYPE } from "@oh-my-pi/pi-coding-agent/session/context-fold/fold";
 import { convertToLlm } from "@oh-my-pi/pi-coding-agent/session/messages";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { CompressTool, DecompressTool } from "@oh-my-pi/pi-coding-agent/tools/context-fold";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage } from "./helpers/agent-session-setup";
+
+/** Scripted model output for one provider call; receives the context the provider saw. */
+type Responder = (context: Context, call: number) => AssistantMessage;
 
 interface ProviderCall {
 	context: Context;
@@ -36,38 +42,47 @@ describe("AgentSession context folding", () => {
 
 	afterEach(async () => {
 		for (const fn of cleanup.splice(0).reverse()) await fn();
+		vi.restoreAllMocks();
 		tempDir.removeSync();
 	});
 
 	async function createSession(
 		contextFold: boolean,
 		sessionManager = SessionManager.create(tempDir.path(), tempDir.path()),
+		respond: Responder = (_context, call) => createAssistantMessage(`reply ${call}`),
 	) {
-		const model = getBundledModel("anthropic", "claude-sonnet-4-5")!;
+		const model = ai.getBundledModel("anthropic", "claude-sonnet-4-5")!;
 		const calls: ProviderCall[] = [];
+		const tools: AgentTool[] = [];
 		const agent = new Agent({
 			getApiKey: () => "test-key",
-			initialState: { model, systemPrompt: ["Test"], tools: [] },
+			initialState: { model, systemPrompt: ["Test"], tools },
 			sessionId: sessionManager.getSessionId(),
 			convertToLlm,
 			streamFn: (_model, context, options) => {
-				calls.push({ context: structuredClone(context), options });
+				// Tools hold class instances, so snapshot only what the provider receives as data.
+				calls.push({ context: { ...context, messages: structuredClone(context.messages) }, options });
+				const message = respond(context, calls.length);
 				const stream = new AssistantMessageEventStream();
 				queueMicrotask(() => {
-					stream.push({ type: "start", partial: createAssistantMessage("") });
-					stream.push({ type: "done", reason: "stop", message: createAssistantMessage(`reply ${calls.length}`) });
+					stream.push({ type: "start", partial: message });
+					stream.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : "stop", message });
 				});
 				return stream;
 			},
 		});
 		const authStorage = await AuthStorage.create(path.join(tempDir.path(), `auth-${Date.now()}-${Math.random()}.db`));
 		authStorage.setRuntimeApiKey("anthropic", "test-key");
+		const settings = Settings.isolated({ "contextFold.enabled": contextFold });
 		const session = new AgentSession({
 			agent,
 			sessionManager,
-			settings: Settings.isolated({ "contextFold.enabled": contextFold }),
+			settings,
 			modelRegistry: new ModelRegistry(authStorage, path.join(tempDir.path(), "models.yml")),
 		});
+		// The real fold tools, reading the session's fold state as the sdk wires them.
+		const toolSession = { settings, getContextFold: () => session.contextFold } as unknown as ToolSession;
+		tools.push(new CompressTool(toolSession), new DecompressTool(toolSession));
 		cleanup.push(
 			() => authStorage.close(),
 			() => session.dispose(),
@@ -123,5 +138,122 @@ describe("AgentSession context folding", () => {
 		const before = countEntries();
 		session.contextFold!.persist(sessionManager);
 		expect(countEntries()).toBe(before);
+	});
+
+	/** A model that answers with `reply N`, and on the call after the given prompt asks to fold. */
+	function scriptedModel(onFoldCall: (context: Context) => AssistantMessage | undefined): Responder {
+		return (context, call) => onFoldCall(context) ?? createAssistantMessage(`reply ${call} ${"detail ".repeat(400)}`);
+	}
+
+	function toolCallMessage(name: string, args: Record<string, unknown>, id: string): AssistantMessage {
+		return {
+			...createAssistantMessage(""),
+			content: [{ type: "toolCall", id, name, arguments: args }],
+			stopReason: "toolUse",
+		};
+	}
+
+	function refOf(context: Context, needle: string): string {
+		const message = context.messages.find(m => firstText(m).includes(needle));
+		const match = message && /<acp [^>]*>(m\d+)<\/acp>/.exec(firstText(message));
+		if (!match) throw new Error(`no ref for ${needle}`);
+		return match[1];
+	}
+
+	function lastUserText(context: Context): string {
+		const user = context.messages.findLast(m => m.role === "user");
+		return user ? firstText(user) : "";
+	}
+
+	it("folds a range the model compresses and restores it when the model decompresses", async () => {
+		let compressed = false;
+		let decompressed = false;
+		const respond = scriptedModel(context => {
+			const prompt = lastUserText(context);
+			if (prompt.includes("now fold") && !compressed) {
+				compressed = true;
+				const start = refOf(context, "alpha question");
+				const end = refOf(context, "gamma question");
+				return toolCallMessage(
+					"compress",
+					{ content: `${start}–${end} early work\nAlpha through gamma were answered; nothing pending.` },
+					"call_fold",
+				);
+			}
+			if (prompt.includes("show it again") && !decompressed) {
+				decompressed = true;
+				return toolCallMessage("decompress", { blockId: "b1" }, "call_unfold");
+			}
+			return undefined;
+		});
+		const { session, calls } = await createSession(true, undefined, respond);
+		// The kernel keeps the most recent ~5K tokens unfoldable, so build enough history after the range.
+		for (const q of ["alpha question", "beta question", "gamma question", "delta question", "epsilon question"]) {
+			await session.prompt(q);
+		}
+		for (let i = 0; i < 8; i++) await session.prompt(`filler question ${i}`);
+		await session.prompt("now fold");
+		await session.prompt("next step");
+
+		const afterFold = calls.at(-1)!.context;
+		const sent = afterFold.messages.map(firstText);
+		// The folded range is gone, except the session's first user message, which the kernel always keeps.
+		expect(sent.some(t => t.includes("beta question"))).toBe(false);
+		expect(sent.some(t => t.includes("reply 1 detail"))).toBe(false);
+		expect(sent.some(t => t.includes("alpha question"))).toBe(true);
+		expect(sent.some(t => t.includes("delta question"))).toBe(true);
+		// While the compress call is in view, its arguments carry the summary, so the kernel renders no copy.
+		const compressCall = afterFold.messages.find(
+			m => m.role === "assistant" && m.content.some(b => b.type === "toolCall" && b.id === "call_fold"),
+		);
+		expect(JSON.stringify(compressCall)).toContain("Alpha through gamma were answered");
+		// The folded view must still be a valid tool transcript.
+		const callIds = afterFold.messages.flatMap(m =>
+			m.role === "assistant" ? m.content.filter(b => b.type === "toolCall").map(b => b.id) : [],
+		);
+		const resultIds = afterFold.messages.flatMap(m => (m.role === "toolResult" ? [m.toolCallId] : []));
+		expect(callIds.sort()).toEqual(resultIds.sort());
+		expect(session.contextFold!.state.blocks.filter(b => b.active)).toHaveLength(1);
+
+		await session.prompt("show it again");
+		const decompressResult = calls
+			.at(-1)!
+			.context.messages.find(m => m.role === "toolResult" && m.toolCallId === "call_unfold");
+		expect(decompressResult && firstText(decompressResult)).toContain("beta question");
+	});
+
+	it("skips threshold compaction when folding is on but still compacts on context overflow", async () => {
+		// The summarizer is the only network call compaction makes; answer it locally.
+		vi.spyOn(ai, "completeSimple").mockResolvedValue(createAssistantMessage("Compacted summary"));
+		const { session } = await createSession(true);
+		vi.spyOn(session.agent, "continue").mockResolvedValue();
+		await session.prompt("first question");
+		const model = session.model!;
+		const compactions: string[] = [];
+		const { promise: overflowDone, resolve } = Promise.withResolvers<void>();
+		session.subscribe(event => {
+			if (event.type === "auto_compaction_start") compactions.push(event.reason);
+			if (event.type === "auto_compaction_end") resolve();
+		});
+		const full: AssistantMessage = {
+			...createAssistantMessage("big"),
+			provider: model.provider,
+			model: model.id,
+			usage: { ...createAssistantMessage("").usage, input: model.contextWindow, totalTokens: model.contextWindow },
+		};
+		session.agent.emitExternalEvent({ type: "message_end", message: full });
+		session.agent.emitExternalEvent({ type: "agent_end", messages: [full] });
+		await Bun.sleep(50);
+		expect(compactions).toEqual([]);
+
+		const overflow: AssistantMessage = {
+			...full,
+			stopReason: "error",
+			errorMessage: "prompt is too long: 250000 tokens > 200000 maximum",
+		};
+		session.agent.emitExternalEvent({ type: "message_end", message: overflow });
+		session.agent.emitExternalEvent({ type: "agent_end", messages: [overflow] });
+		await overflowDone;
+		expect(compactions).toEqual(["overflow"]);
 	});
 });
