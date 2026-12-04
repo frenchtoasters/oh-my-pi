@@ -64,7 +64,10 @@ export class ContextFold {
 	#persisted: string;
 	#contextWindow: number;
 	#config: Config;
+	/** Prompt tokens the provider last reported; 0 until the first successful reply. */
 	#tokenCount = 0;
+	/** Token count the kernel used for the last request (reported, or estimated before the first report). */
+	#lastTokenCount = 0;
 	/** Projection and kernel output from the last request, for the tools to address. */
 	#lastProjection: CoreProjection | undefined;
 
@@ -83,8 +86,9 @@ export class ContextFold {
 		return this.#config;
 	}
 
+	/** Token count the kernel used for the last request, for status reports. */
 	get tokenCount(): number {
-		return this.#tokenCount;
+		return this.#lastTokenCount;
 	}
 
 	/** Cores of the last request view; undefined before the first request. */
@@ -126,14 +130,21 @@ export class ContextFold {
 			this.#lastProjection = undefined;
 			return { messages };
 		}
+		// Before the provider reports usage (first request, or after an error), estimate from the
+		// projected messages and say so; the kernel holds pressure nudges until a usage reading lands.
+		const reported = this.#tokenCount > 0;
+		const tokenCount = reported
+			? this.#tokenCount
+			: projection.cores.reduce((sum, core) => sum + countTokens(core.text ?? "") + (core.thinkingTokens ?? 0), 0);
 		const turn = this.core.processTurn({
 			messages: projection.cores,
 			state: this.#state,
 			config: this.#config,
-			tokenCount: this.#tokenCount,
-			tokenCountSource: this.#tokenCount > 0 ? "usage" : "estimate",
+			tokenCount,
+			tokenCountSource: reported ? "usage" : "estimate",
 			renderTags: "text-only",
 		});
+		this.#lastTokenCount = tokenCount;
 		this.#state = turn.state;
 		this.#lastProjection = projection;
 		const folded = fromCoreMessages(turn.messages, projection);

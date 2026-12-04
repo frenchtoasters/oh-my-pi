@@ -140,6 +140,13 @@ describe("AgentSession context folding", () => {
 		expect(countEntries()).toBe(before);
 	});
 
+	it("reports an estimated context size before the provider has reported usage", async () => {
+		const { session } = await createSession(true);
+		// The scripted provider reports zero usage, so the kernel only sees the local estimate.
+		await session.prompt(`a question ${"with some length ".repeat(200)}`);
+		expect(session.contextFold!.tokenCount).toBeGreaterThan(500);
+	});
+
 	/** A model that answers with `reply N`, and on the call after the given prompt asks to fold. */
 	function scriptedModel(onFoldCall: (context: Context) => AssistantMessage | undefined): Responder {
 		return (context, call) => onFoldCall(context) ?? createAssistantMessage(`reply ${call} ${"detail ".repeat(400)}`);
