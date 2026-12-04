@@ -12,6 +12,7 @@ Package-specific references:
 - [MCP runtime lifecycle](../../docs/mcp-runtime-lifecycle.md)
 - [MCP server/tool authoring](../../docs/mcp-server-tool-authoring.md)
 - [DEVELOPMENT](./DEVELOPMENT.md)
+- [Context folding](../../docs/context-folding.md)
 
 ## Memory backends
 
@@ -33,3 +34,9 @@ The agent supports three mutually-exclusive memory backends, selected via the `m
    - `HINDSIGHT_BANK_MISSION`, `HINDSIGHT_DEBUG`
 
 Switching backends mid-session is honoured on the next system-prompt rebuild and the next `/memory` slash command. Existing users with `memories.enabled = true|false` are migrated to `memory.backend = "local"|"off"` exactly once on first launch.
+
+## Context folding
+
+Set `contextFold.enabled` to let the model fold older context into summaries it writes, using the `compress`, `decompress`, `search_context`, and `acp_status` tools. Threshold and idle auto-compaction are off while folding is on. See [docs/context-folding.md](../../docs/context-folding.md) for how it works and how to update the vendored kernel.
+
+Context folding uses [billion-context](https://github.com/ranxianglei/billion-context) and its compression kernel, [acp-kernel](https://github.com/ranxianglei/acp-kernel), by ranxianglei (MIT with an attribution term; see `vendor/acp-kernel/LICENSE`).

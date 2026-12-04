@@ -115,6 +115,8 @@ The automatic paths are intentionally different:
   - Trigger: `runIdleCompaction()` when not streaming or already compacting.
   - Uses `reason: "idle"` and does not auto-continue afterward.
 
+When `contextFold.enabled` is on, threshold and idle maintenance do not run. The model folds context itself with the `compress` tool. Overflow recovery and manual `/compact` still work. See [context-folding.md](./context-folding.md).
+
 ### Pre-compaction pruning
 
 Before compaction checks, tool-result pruning may run (`pruneToolOutputs`).
