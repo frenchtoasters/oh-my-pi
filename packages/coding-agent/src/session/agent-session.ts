@@ -161,6 +161,7 @@ import {
 	shouldCompactByIterations,
 } from "./compaction";
 import { DEFAULT_PRUNE_CONFIG, pruneToolOutputs } from "./compaction/pruning";
+import { ContextFold } from "./context-fold/fold";
 import {
 	type BashExecutionMessage,
 	type CompactionSummaryMessage,
@@ -554,6 +555,8 @@ export class AgentSession {
 	// Extension system
 	#extensionRunner: ExtensionRunner | undefined = undefined;
 	#turnIndex = 0;
+	/** Kernel-backed context folding; undefined unless `contextFold.enabled`. */
+	#contextFold: ContextFold | undefined;
 
 	#skills: Skill[];
 	#skillWarnings: SkillWarning[];
@@ -672,6 +675,16 @@ export class AgentSession {
 		this.#validateRetryFallbackChains();
 		this.#toolRegistry = config.toolRegistry ?? new Map();
 		this.#transformContext = config.transformContext ?? (messages => messages);
+		if (this.settings.get("contextFold.enabled")) {
+			const fold = new ContextFold(this.sessionManager.getBranch(), this.agent.state.model?.contextWindow ?? 0);
+			this.#contextFold = fold;
+			// Fold first: entry ids resolve on the original message objects, which later transforms may copy.
+			const extensionTransform = this.#transformContext;
+			this.#transformContext = async (messages, signal) => {
+				fold.setContextWindow(this.agent.state.model?.contextWindow ?? 0);
+				return extensionTransform(fold.transform(messages).messages, signal);
+			};
+		}
 		this.agent.transformContext = this.#transformContext;
 		this.#onPayload = config.onPayload;
 		this.#onResponse = config.onResponse;
@@ -1074,6 +1087,9 @@ export class AgentSession {
 			if (event.message.role === "assistant") {
 				this.#lastAssistantMessage = event.message;
 				const assistantMsg = event.message as AssistantMessage;
+				if (this.#contextFold && assistantMsg.stopReason !== "error" && assistantMsg.stopReason !== "aborted") {
+					this.#contextFold.setTokenCount(calculatePromptTokens(assistantMsg.usage));
+				}
 				// Resolve TTSR resume gate before checking for new deferred injections.
 				// Gate on #ttsrAbortPending, not stopReason: a non-TTSR abort (e.g. streaming
 				// edit) also produces stopReason === "aborted" but has no continuation coming.
@@ -1161,6 +1177,7 @@ export class AgentSession {
 
 		// Check auto-retry and auto-compaction after agent completes
 		if (event.type === "agent_end") {
+			this.#contextFold?.persist(this.sessionManager);
 			const fallbackAssistant = [...event.messages]
 				.reverse()
 				.find((message): message is AssistantMessage => message.role === "assistant");
@@ -3742,6 +3759,17 @@ export class AgentSession {
 		this.#todoPhases = this.#cloneTodoPhases(phases);
 	}
 
+	/** Context fold state for this session, or undefined when `contextFold.enabled` is off. */
+	get contextFold(): ContextFold | undefined {
+		return this.#contextFold;
+	}
+
+	/** Reload branch-scoped state (todos, context folds) after the active branch or its entries changed. */
+	#syncBranchState(): void {
+		this.#contextFold?.restore(this.sessionManager.getBranch());
+		this.#syncTodoPhasesFromBranch();
+	}
+
 	#syncTodoPhasesFromBranch(): void {
 		const phases = getLatestTodoPhasesFromEntries(this.sessionManager.getBranch());
 		// Strip completed/abandoned tasks — they were done in a previous run,
@@ -3841,6 +3869,7 @@ export class AgentSession {
 		}
 		await this.sessionManager.newSession(options);
 		this.setTodoPhases([]);
+		this.#contextFold?.restore(this.sessionManager.getBranch());
 		this.agent.sessionId = this.sessionManager.getSessionId();
 		this.#rekeyHindsightMemoryForCurrentSessionId();
 		this.#resetHindsightConversationTrackingIfHindsight();
@@ -4291,7 +4320,7 @@ export class AgentSession {
 		await this.sessionManager.rewriteEntries();
 		const sessionContext = this.buildDisplaySessionContext();
 		this.agent.replaceMessages(sessionContext.messages);
-		this.#syncTodoPhasesFromBranch();
+		this.#syncBranchState();
 		return result;
 	}
 
@@ -4430,7 +4459,7 @@ export class AgentSession {
 			const newEntries = this.sessionManager.getEntries();
 			const sessionContext = this.buildDisplaySessionContext();
 			this.agent.replaceMessages(sessionContext.messages);
-			this.#syncTodoPhasesFromBranch();
+			this.#syncBranchState();
 
 			// Get the saved compaction entry for the hook
 			const savedCompactionEntry = newEntries.find(e => e.type === "compaction" && e.summary === summary) as
@@ -4693,7 +4722,7 @@ export class AgentSession {
 			// Rebuild agent messages from session
 			const sessionContext = this.buildDisplaySessionContext();
 			this.agent.replaceMessages(sessionContext.messages);
-			this.#syncTodoPhasesFromBranch();
+			this.#syncBranchState();
 
 			return { document: handoffText, savedPath };
 		} finally {
@@ -5643,7 +5672,7 @@ export class AgentSession {
 			const newEntries = this.sessionManager.getEntries();
 			const sessionContext = this.buildDisplaySessionContext();
 			this.agent.replaceMessages(sessionContext.messages);
-			this.#syncTodoPhasesFromBranch();
+			this.#syncBranchState();
 
 			// Get the saved compaction entry for the hook
 			const savedCompactionEntry = newEntries.find(e => e.type === "compaction" && e.summary === summary) as
@@ -6907,7 +6936,7 @@ export class AgentSession {
 			}
 
 			this.agent.replaceMessages(sessionContext.messages);
-			this.#syncTodoPhasesFromBranch();
+			this.#syncBranchState();
 			if (switchingToDifferentSession) {
 				this.#closeAllProviderSessions("session switch");
 			} else if (didReloadConversationChange) {
@@ -6997,7 +7026,7 @@ export class AgentSession {
 			this.#thinkingLevel = previousThinkingLevel;
 			this.agent.setThinkingLevel(toReasoningEffort(previousThinkingLevel));
 			this.agent.serviceTier = previousServiceTier;
-			this.#syncTodoPhasesFromBranch();
+			this.#syncBranchState();
 			this.#reconnectToAgent();
 			if (restoreMcpError) {
 				throw restoreMcpError;
@@ -7056,7 +7085,7 @@ export class AgentSession {
 		} else {
 			this.sessionManager.createBranchedSession(selectedEntry.parentId);
 		}
-		this.#syncTodoPhasesFromBranch();
+		this.#syncBranchState();
 		this.agent.sessionId = this.sessionManager.getSessionId();
 		this.#rekeyHindsightMemoryForCurrentSessionId();
 		this.#resetHindsightConversationTrackingIfHindsight();
@@ -7239,7 +7268,7 @@ export class AgentSession {
 		const displayContext = deobfuscateSessionContext(stateContext, this.#obfuscator);
 		await this.#restoreMCPSelectionsForSessionContext(displayContext);
 		this.agent.replaceMessages(displayContext.messages);
-		this.#syncTodoPhasesFromBranch();
+		this.#syncBranchState();
 
 		this.#branchSummaryAbortController = undefined;
 

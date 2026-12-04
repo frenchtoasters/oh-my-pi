@@ -952,6 +952,17 @@ export const SETTINGS_SCHEMA = {
 		},
 	},
 
+	"contextFold.enabled": {
+		type: "boolean",
+		default: false,
+		ui: {
+			tab: "context",
+			label: "Context Folding",
+			description:
+				"Let the model fold older context into summaries with the compress tools (acp-kernel); replaces threshold auto-compaction",
+		},
+	},
+
 	"compaction.strategy": {
 		type: "enum",
 		values: ["context-full", "handoff", "off"] as const,
