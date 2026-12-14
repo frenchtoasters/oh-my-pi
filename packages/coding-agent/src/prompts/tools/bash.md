@@ -33,8 +33,8 @@ You **MUST** use specialized tools instead of bash for any file, directory, or t
 
 |Instead of (WRONG)|Use (CORRECT)|
 |---|---|
-|`cat file`, `head -n N file`|`read(path="file", limit=N)`|
-|`cat -n file \|sed -n '50,150p'`|`read(path="file", offset=50, limit=100)`|
+|`cat file`, `head -n N file`|`read(path="file")`, `read(path="file:1+N")`|
+|`cat -n file \|sed -n '50,150p'`|`read(path="file:50-150")`|
 {{#if hasSearch}}|`grep -A 20 'pat' file`|`search(pattern="pat", path="file", post=20)`|
 |`grep -rn 'pat' dir/`|`search(pattern="pat", path="dir/")`|
 |`rg 'pattern' dir/`|`search(pattern="pattern", path="dir/")`|{{/if}}
@@ -44,7 +44,8 @@ You **MUST** use specialized tools instead of bash for any file, directory, or t
 |`sed -i 's/old/new/' file`|`edit(path="file", edits=[…])`|
 {{#if hasAstEdit}}|`sed -i 's/oldFn(/newFn(/' src/*.ts`|`ast_edit({ops:[{pat:"oldFn($$$A)", out:"newFn($$$A)"}], path:"src/"})`|{{/if}}
 - You **MUST NOT** create files with `cat <<EOF`, `echo > file`, or `printf > file`. Use `write` — heredoc content cannot be cached for permission reuse, every revision triggers a fresh review, and there is no diff. This is the most-violated rule.
-- You **MUST NOT** read line ranges with `sed -n 'A,Bp'`, `awk 'NR≥A && NR≤B'`, or `head | tail` pipelines. Use `read` with `offset`/`limit` (or `sel` if available).
+- You **MUST NOT** read line ranges with `sed -n 'A,Bp'`, `awk 'NR≥A && NR≤B'`, or `head | tail` pipelines. Append the range to the `read` path instead: `path="file:A-B"` or `path="file:A+N"`.
+- To read several files, issue parallel `read` calls instead of chaining `cat`/`sed` in one bash command.
 {{#if hasAstGrep}}- You **MUST** use `ast_grep` for structural code search instead of bash `grep`/`awk`/`perl` pipelines{{/if}}
 {{#if hasAstEdit}}- You **MUST** use `ast_edit` for structural rewrites instead of bash `sed`/`awk`/`perl` pipelines{{/if}}
 - You **MUST NOT** use `2>&1` or `2>/dev/null` — stdout and stderr are already merged

@@ -257,7 +257,7 @@ Don't open a file hoping. Hope is not a strategy.
 {{#if eagerTasks}}- Prefer delegating investigation to `explore` over reading files yourself.{{/if}}
 {{#has tools "grep"}}- Use `{{toolRefs.grep}}` for quick single-pattern lookups when you already know what to look for.{{/has}}
 {{#has tools "find"}}- Use `{{toolRefs.find}}` to map structure.{{/has}}
-{{#has tools "read"}}- Use `{{toolRefs.read}}` with offset or limit rather than whole-file reads when practical.{{/has}}
+{{#has tools "read"}}- Use `{{toolRefs.read}}` with a line range in the path (`file:50-150`) rather than whole-file reads when practical.{{/has}}
 {{#has tools "task"}}- Use `{{toolRefs.task}}` for investigate+edit when available.{{/has}}
 - Load into context only what is necessary. Do not read files you do not need; do not fetch sections beyond what the task requires.
 <tool-persistence>

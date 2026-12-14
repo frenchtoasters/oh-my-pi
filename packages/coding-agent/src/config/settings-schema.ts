@@ -210,6 +210,11 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 		message: "Use the `find` tool instead of find/fd. It respects .gitignore and is faster for glob patterns.",
 	},
 	{
+		pattern: "^\\s*sed\\s+-n\\s+['\"]?\\d+(,\\d+)?p['\"]?\\s+[^\\s|<>;&]",
+		tool: "read",
+		message: 'Use the `read` tool with a line range in the path instead of sed -n, e.g. read(path="file:50-150").',
+	},
+	{
 		pattern: "^\\s*sed\\s+(-i|--in-place)",
 		tool: "edit",
 		message: "Use the `edit` tool instead of sed -i. It provides diff preview and fuzzy matching.",

@@ -29,9 +29,12 @@
 - Changed agent session disposal to kill background jobs first and discard their results instead of delivering them
 - Updated PR checkout to reuse `hashPath`-based worktree roots when creating and scanning worktrees for cleanup
 - Updated `worktree` cleanup logic to gracefully prune parent git metadata after removing worktree directories
+- Changed the bash interceptor to block `sed -n 'A,Bp' file` and point the model to `read(path="file:A-B")`. It still allows `sed -n` on piped input and inside `ssh` commands
+- Changed the bash tool prompt to tell the model to use parallel `read` calls instead of chaining `cat` or `sed` in one bash command
 
 ### Fixed
 
+- Fixed the bash tool prompt and system prompt telling the model to call `read` with `offset` and `limit`, which `read` does not accept. They now show the `file:A-B` path selector
 - Fixed session title generation, compaction, and branch summary requests being sent without the session ID. LiteLLM now groups these requests with the rest of the session instead of giving each one its own session.
 - Fixed the sandbox network proxy for allowlist profiles (such as `librarian` and `init`) staying alive until process exit when an agent session failed to start after launching it
 - Fixed disposing an agent session twice shutting down a sandbox network proxy that another session with the same host list was still using
