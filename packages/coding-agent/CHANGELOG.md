@@ -34,6 +34,7 @@
 
 ### Fixed
 
+- Fixed `read` on RSS and Atom feed URLs listing every entry as "Untitled" with no summary, and RSS entries with no link. The feed parser now reads feeds as XML
 - Fixed the bash tool prompt and system prompt telling the model to call `read` with `offset` and `limit`, which `read` does not accept. They now show the `file:A-B` path selector
 - Fixed session title generation, compaction, and branch summary requests being sent without the session ID. LiteLLM now groups these requests with the rest of the session instead of giving each one its own session.
 - Fixed the sandbox network proxy for allowlist profiles (such as `librarian` and `init`) staying alive until process exit when an agent session failed to start after launching it

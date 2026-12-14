@@ -703,4 +703,72 @@ describe("read tool URL handling", () => {
 		expect(loadPageSpy).not.toHaveBeenCalled();
 		expect(fs.readdirSync(path.join(testDir, "session")).some(file => file.endsWith(".read.log"))).toBe(true);
 	});
+
+	it("renders Atom entry titles, summaries, and links", async () => {
+		const session = createSession();
+		const tool = new ReadTool(session);
+		const feedUrl = "https://example.com/atom";
+		vi.spyOn(scrapers, "loadPage").mockResolvedValue({
+			ok: true,
+			status: 200,
+			contentType: "application/atom+xml",
+			finalUrl: feedUrl,
+			content: `<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+	<title>Search results</title>
+	<entry>
+		<title>Programs as Weights</title>
+		<link href="https://example.com/papers/1"/>
+		<updated>2026-07-02T00:00:00Z</updated>
+		<summary>Compiling fuzzy functions into adapters &amp; more.</summary>
+	</entry>
+</feed>`,
+		});
+
+		const result = await tool.execute("fetch-atom", { path: feedUrl });
+		const text = result.content.find(content => content.type === "text")?.text;
+
+		expect(result.details?.method).toBe("feed");
+		expect(text).toContain("# Search results");
+		expect(text).toContain("## Programs as Weights");
+		expect(text).toContain("*2026-07-02T00:00:00Z*");
+		expect(text).toContain("Compiling fuzzy functions into adapters & more.");
+		expect(text).toContain("[Read more](https://example.com/papers/1)");
+		expect(text).not.toContain("Untitled");
+	});
+
+	it("renders RSS item titles, descriptions, and links", async () => {
+		const session = createSession();
+		const tool = new ReadTool(session);
+		const feedUrl = "https://example.com/rss";
+		vi.spyOn(scrapers, "loadPage").mockResolvedValue({
+			ok: true,
+			status: 200,
+			contentType: "application/rss+xml",
+			finalUrl: feedUrl,
+			content: `<?xml version="1.0"?>
+<rss version="2.0">
+	<channel>
+		<title>Example news</title>
+		<item>
+			<title><![CDATA[Weight-space programming]]></title>
+			<link>https://example.com/news/1</link>
+			<pubDate>Mon, 16 Nov 2026 00:00:00 GMT</pubDate>
+			<description>&lt;p&gt;LLMs write network weights.&lt;/p&gt;</description>
+		</item>
+	</channel>
+</rss>`,
+		});
+
+		const result = await tool.execute("fetch-rss", { path: feedUrl });
+		const text = result.content.find(content => content.type === "text")?.text;
+
+		expect(result.details?.method).toBe("feed");
+		expect(text).toContain("# Example news");
+		expect(text).toContain("## Weight-space programming");
+		expect(text).toContain("*Mon, 16 Nov 2026 00:00:00 GMT*");
+		expect(text).toContain("LLMs write network weights.");
+		expect(text).not.toContain("<p>");
+		expect(text).toContain("[Read more](https://example.com/news/1)");
+	});
 });
