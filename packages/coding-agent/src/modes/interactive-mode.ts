@@ -54,6 +54,7 @@ import { getEditorCommand, openInEditor } from "../utils/external-editor";
 import { getSessionAccentAnsi, getSessionAccentHex } from "../utils/session-color";
 import { popTerminalTitle, pushTerminalTitle, setSessionTerminalTitle } from "../utils/title-generator";
 import type { AssistantMessageComponent } from "./components/assistant-message";
+import { BackgroundJobsPanel } from "./components/background-jobs-panel";
 import type { BashExecutionComponent } from "./components/bash-execution";
 import { CustomEditor } from "./components/custom-editor";
 import { DynamicBorder } from "./components/dynamic-border";
@@ -220,6 +221,7 @@ export class InteractiveMode implements InteractiveModeContext {
 	readonly #uiHelpers: UiHelpers;
 	#sttController: STTController | undefined;
 	#voiceAnimationInterval: NodeJS.Timeout | undefined;
+	#backgroundJobsTimer: NodeJS.Timeout | undefined;
 	#voiceHue = 0;
 	#voicePreviousShowHardwareCursor: boolean | null = null;
 	#voicePreviousUseTerminalCursor: boolean | null = null;
@@ -408,6 +410,10 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.ui.addChild(this.statusContainer);
 		this.ui.addChild(this.todoContainer);
 		this.ui.addChild(this.btwContainer);
+		// Running background jobs stay pinned here, above the editor, while the chat scrolls.
+		this.ui.addChild(
+			new BackgroundJobsPanel(() => this.session.getAsyncJobSnapshot()?.running.filter(job => job.background) ?? []),
+		);
 		this.ui.addChild(this.statusLine); // Only renders hook statuses (main status in editor border)
 		this.ui.addChild(this.hookWidgetContainerAbove);
 		this.ui.addChild(this.editorContainer);
@@ -429,6 +435,7 @@ export class InteractiveMode implements InteractiveModeContext {
 
 		// Load initial todos
 		await this.#loadTodoList();
+		this.#startBackgroundJobsTicker();
 
 		// Start the UI
 		this.ui.start();
@@ -765,6 +772,17 @@ export class InteractiveMode implements InteractiveModeContext {
 			phase.tasks.some(task => task.status === "pending" || task.status === "in_progress"),
 		);
 		return active ?? nonEmpty[nonEmpty.length - 1];
+	}
+
+	/** Repaints once a second while background jobs run, so elapsed times tick and the panel clears when they finish. */
+	#startBackgroundJobsTicker(): void {
+		let hadJobs = false;
+		this.#backgroundJobsTimer = setInterval(() => {
+			const hasJobs = this.session.getAsyncJobSnapshot()?.running.some(job => job.background) ?? false;
+			if (hasJobs || hadJobs) this.ui.requestRender();
+			hadJobs = hasJobs;
+		}, 1000);
+		this.#backgroundJobsTimer.unref();
 	}
 
 	#renderTodoList(): void {
@@ -1248,6 +1266,8 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#observerRegistry.dispose();
 		this.#eventController.dispose();
 		this.statusLine.dispose();
+		clearInterval(this.#backgroundJobsTimer);
+		this.#backgroundJobsTimer = undefined;
 		if (this.#resizeHandler) {
 			process.stdout.removeListener("resize", this.#resizeHandler);
 			this.#resizeHandler = undefined;

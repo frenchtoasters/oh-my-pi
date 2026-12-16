@@ -2,7 +2,11 @@ Launches subagents to parallelize workflows.
 
 {{#if asyncEnabled}}
 - `read jobs://` for state, `read jobs://<id>` for detail.
+{{#if hasUI}}
+- Async tasks show in a panel above the user's input. Each result is delivered to you as a follow-up message when the task finishes; if your next step needs it, end your turn and you will be resumed with it. You **MUST NOT** call `job` with `poll` just to wait.
+{{else}}
 - Use `job` (with `poll`) to wait. **MUST NOT** poll `read jobs://` in a loop.
+{{/if}}
 {{/if}}
 
 Subagents have no access to your conversation history. Every fact, file path, and decision they need **MUST** be explicit in {{#if contextEnabled}}`context` or `assignment`{{else}}each `assignment`{{/if}}.

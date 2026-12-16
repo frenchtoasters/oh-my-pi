@@ -13,11 +13,17 @@ Executes bash command in shell session for terminal operations like git, bun, ca
 {{#if autoBackgroundEnabled}}
 - Long-running non-PTY commands may auto-background after ~{{autoBackgroundThresholdSeconds}}s and continue as background jobs.
 {{/if}}
+{{#if hasUI}}
+{{#if backgroundEnabled}}
+- The user sees running background jobs in a panel above the input. Each job's result is delivered to you as a follow-up message when it finishes. After starting one, continue with other work or end your turn; if your next step needs the result, end your turn and you will be resumed with it. You **MUST NOT** call `job` with `poll` just to wait. Inspect with `read jobs://<job-id>` and stop jobs with `job` `cancel`.
+{{/if}}
+{{else}}
 {{#if asyncEnabled}}
 - Inspect background jobs with `read jobs://` (`read jobs://<job-id>` for detail). To wait for results, call `job` (with `poll`) — do NOT poll `read jobs://` in a loop or yield and hope for delivery.
 {{else}}
 {{#if autoBackgroundEnabled}}
 - For auto-backgrounded jobs, inspect with `read jobs://` and call `job` (with `poll`) to wait — do NOT poll in a loop.
+{{/if}}
 {{/if}}
 {{/if}}
 </instruction>

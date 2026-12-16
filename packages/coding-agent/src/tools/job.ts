@@ -7,6 +7,7 @@ import { isBackgroundJobSupportEnabled } from "../async";
 import type { RenderResultOptions } from "../extensibility/custom-tools/types";
 import type { Theme } from "../modes/theme/theme";
 import jobDescription from "../prompts/tools/job.md" with { type: "text" };
+import jobInterruptedNotice from "../prompts/tools/job-interrupted.md" with { type: "text" };
 import { Ellipsis, Hasher, type RenderCache, renderStatusLine, renderTreeList, truncateToWidth } from "../tui";
 import type { ToolSession } from "./index";
 import {
@@ -46,7 +47,9 @@ const WAIT_DURATION_MS: Record<string, number> = {
 	"5m": 5 * 60_000,
 };
 
-function parseWaitDurationMs(value: string | undefined): number {
+/** Returns undefined for "until-done": wait without a time limit. */
+function parseWaitDurationMs(value: string | undefined): number | undefined {
+	if (value === "until-done") return undefined;
 	return (value ? WAIT_DURATION_MS[value] : undefined) ?? WAIT_DURATION_MS["30s"];
 }
 
@@ -82,7 +85,7 @@ export class JobTool implements AgentTool<typeof jobSchema, JobToolDetails> {
 	readonly strict = true;
 	readonly loadMode = "discoverable";
 	constructor(private readonly session: ToolSession) {
-		this.description = prompt.render(jobDescription);
+		this.description = prompt.render(jobDescription, { hasUI: session.hasUI });
 	}
 
 	static createIf(session: ToolSession): JobTool | null {
@@ -166,12 +169,24 @@ export class JobTool implements AgentTool<typeof jobSchema, JobToolDetails> {
 			return this.#buildResult(manager, [...cancelledJobs, ...jobsToWatch], cancelOutcomes);
 		}
 
-		// Wait until at least one running job finishes, the wait duration elapses, or the call is aborted.
-		const racePromises: Promise<unknown>[] = runningJobs.map(j => j.promise);
+		// One call waits until every watched job settles, so the chat shows one block that updates
+		// in place instead of a new block per poll. It returns early when a job fails, the user
+		// queues a steering message, the optional time limit elapses, or the call is aborted.
 		const waitMs = parseWaitDurationMs(this.session.settings.get("async.pollWaitDuration"));
-		const { promise: timeoutPromise, resolve: timeoutResolve } = Promise.withResolvers<void>();
-		const timeoutHandle = setTimeout(() => timeoutResolve(), waitMs);
-		racePromises.push(timeoutPromise);
+		const { promise: wake, resolve: wakeUp } = Promise.withResolvers<void>();
+		let steered = false;
+		const checkWake = () => {
+			if (runningJobs.every(j => j.status !== "running") || runningJobs.some(j => j.status === "failed")) {
+				wakeUp();
+			} else if (this.session.hasQueuedSteering?.()) {
+				steered = true;
+				wakeUp();
+			}
+		};
+		for (const job of runningJobs) void job.promise.then(checkWake);
+		const timeoutHandle = waitMs === undefined ? undefined : setTimeout(wakeUp, waitMs);
+		const onAbort = () => wakeUp();
+		signal?.addEventListener("abort", onAbort, { once: true });
 
 		const watchedJobIds = runningJobs.map(job => job.id);
 		manager.watchJobs(watchedJobIds);
@@ -193,30 +208,28 @@ export class JobTool implements AgentTool<typeof jobSchema, JobToolDetails> {
 				},
 			});
 		};
-		const progressTimer = onUpdate ? setInterval(emitProgress, PROGRESS_INTERVAL_MS) : undefined;
+		const tick = setInterval(() => {
+			emitProgress();
+			checkWake();
+		}, PROGRESS_INTERVAL_MS);
 		emitProgress();
+		checkWake();
 
 		try {
-			if (signal) {
-				const { promise: abortPromise, resolve: abortResolve } = Promise.withResolvers<void>();
-				const onAbort = () => abortResolve();
-				signal.addEventListener("abort", onAbort, { once: true });
-				racePromises.push(abortPromise);
-				try {
-					await Promise.race(racePromises);
-				} finally {
-					signal.removeEventListener("abort", onAbort);
-				}
-			} else {
-				await Promise.race(racePromises);
-			}
+			await wake;
 		} finally {
+			signal?.removeEventListener("abort", onAbort);
 			manager.unwatchJobs(watchedJobIds);
 			clearTimeout(timeoutHandle);
-			if (progressTimer) clearInterval(progressTimer);
+			clearInterval(tick);
 		}
 
-		return this.#buildResult(manager, allTrackedJobs, cancelOutcomes);
+		const result = this.#buildResult(manager, allTrackedJobs, cancelOutcomes);
+		if (steered) {
+			const first = result.content[0];
+			if (first?.type === "text") first.text = `${jobInterruptedNotice}\n\n${first.text}`;
+		}
+		return result;
 	}
 
 	#snapshotJobs(
@@ -226,6 +239,7 @@ export class JobTool implements AgentTool<typeof jobSchema, JobToolDetails> {
 			status: string;
 			label: string;
 			startTime: number;
+			endTime?: number;
 			resultText?: string;
 			errorText?: string;
 		}[],
@@ -239,7 +253,7 @@ export class JobTool implements AgentTool<typeof jobSchema, JobToolDetails> {
 				type: latest.type,
 				status: latest.status as JobSnapshot["status"],
 				label: latest.label,
-				durationMs: Math.max(0, now - latest.startTime),
+				durationMs: Math.max(0, (latest.endTime ?? now) - latest.startTime),
 				...(latest.resultText ? { resultText: latest.resultText } : {}),
 				...(latest.errorText ? { errorText: latest.errorText } : {}),
 			};
@@ -254,6 +268,7 @@ export class JobTool implements AgentTool<typeof jobSchema, JobToolDetails> {
 			status: string;
 			label: string;
 			startTime: number;
+			endTime?: number;
 			resultText?: string;
 			errorText?: string;
 		}[],

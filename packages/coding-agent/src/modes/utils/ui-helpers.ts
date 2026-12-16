@@ -16,7 +16,7 @@ import { theme } from "../../modes/theme/theme";
 import type { CompactionQueuedMessage, InteractiveModeContext } from "../../modes/types";
 import { type CustomMessage, SKILL_PROMPT_MESSAGE_TYPE, type SkillPromptDetails } from "../../session/messages";
 import type { SessionContext } from "../../session/session-manager";
-import { formatBytes, formatDuration } from "../../tools/render-utils";
+import { formatBytes, formatDuration, replaceTabs, truncateToWidth } from "../../tools/render-utils";
 
 type TextBlock = { type: "text"; text: string };
 
@@ -102,6 +102,7 @@ export class UiHelpers {
 								jobId?: string;
 								type?: "bash" | "task";
 								label?: string;
+								status?: string;
 								durationMs?: number;
 							}>
 						).details;
@@ -109,11 +110,17 @@ export class UiHelpers {
 						const typeLabel = details?.type ? `[${details.type}]` : "[job]";
 						const duration =
 							typeof details?.durationMs === "number" ? formatDuration(details.durationMs) : undefined;
+						const failed = details?.status === "failed";
 						const line = [
-							theme.fg("success", `${theme.status.success} Background job completed`),
+							failed
+								? theme.fg("error", `${theme.status.error} Background job failed`)
+								: theme.fg("success", `${theme.status.success} Background job completed`),
 							theme.fg("dim", typeLabel),
 							theme.fg("accent", jobId),
 							duration ? theme.fg("dim", `(${duration})`) : undefined,
+							details?.label
+								? theme.fg("muted", truncateToWidth(replaceTabs(details.label.split("\n")[0]), 60))
+								: undefined,
 						]
 							.filter(Boolean)
 							.join(" ");

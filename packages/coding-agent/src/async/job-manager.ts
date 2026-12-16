@@ -11,9 +11,13 @@ export interface AsyncJob {
 	type: "bash" | "task";
 	status: "running" | "completed" | "failed" | "cancelled";
 	startTime: number;
+	/** Set when the job leaves `running`. */
+	endTime?: number;
 	label: string;
 	abortController: AbortController;
 	promise: Promise<void>;
+	/** True once the job runs detached from the tool call that started it. Auto-background bash jobs start false. */
+	background: boolean;
 	resultText?: string;
 	errorText?: string;
 }
@@ -41,6 +45,8 @@ export interface AsyncJobDeliveryState {
 
 export interface AsyncJobRegisterOptions {
 	id?: string;
+	/** Whether the job starts detached. Defaults to true. */
+	background?: boolean;
 	onProgress?: (text: string, details?: Record<string, unknown>) => void | Promise<void>;
 }
 
@@ -95,6 +101,7 @@ export class AsyncJobManager {
 			label,
 			abortController,
 			promise: Promise.resolve(),
+			background: options?.background ?? true,
 		};
 
 		const reportProgress = async (text: string, details?: Record<string, unknown>): Promise<void> => {
@@ -117,6 +124,7 @@ export class AsyncJobManager {
 					return;
 				}
 				job.status = "completed";
+				job.endTime = Date.now();
 				job.resultText = text;
 				this.#enqueueDelivery(id, text);
 				this.#scheduleEviction(id);
@@ -128,6 +136,7 @@ export class AsyncJobManager {
 				}
 				const errorText = error instanceof Error ? error.message : String(error);
 				job.status = "failed";
+				job.endTime = Date.now();
 				job.errorText = errorText;
 				this.#enqueueDelivery(id, errorText);
 				this.#scheduleEviction(id);
@@ -143,6 +152,7 @@ export class AsyncJobManager {
 		if (!job) return false;
 		if (job.status !== "running") return false;
 		job.status = "cancelled";
+		job.endTime = Date.now();
 		job.abortController.abort();
 		this.#scheduleEviction(id);
 		return true;
@@ -150,6 +160,12 @@ export class AsyncJobManager {
 
 	getJob(id: string): AsyncJob | undefined {
 		return this.#jobs.get(id);
+	}
+
+	/** Marks a job as detached from its tool call, e.g. when an auto-background bash command crosses its threshold. */
+	setBackground(id: string): void {
+		const job = this.#jobs.get(id);
+		if (job) job.background = true;
 	}
 
 	getRunningJobs(): AsyncJob[] {
@@ -224,6 +240,7 @@ export class AsyncJobManager {
 	cancelAll(): void {
 		for (const job of this.getRunningJobs()) {
 			job.status = "cancelled";
+			job.endTime = Date.now();
 			job.abortController.abort();
 			this.#scheduleEviction(job.id);
 		}

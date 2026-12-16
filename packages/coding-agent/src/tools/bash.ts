@@ -259,6 +259,8 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			asyncEnabled: this.#asyncEnabled,
 			autoBackgroundEnabled: this.#autoBackgroundEnabled,
 			autoBackgroundThresholdSeconds: Math.max(0, Math.floor(this.#autoBackgroundThresholdMs / 1000)),
+			hasUI: this.session.hasUI,
+			backgroundEnabled: this.#asyncEnabled || this.#autoBackgroundEnabled,
 			hasAstGrep: this.session.settings.get("astGrep.enabled"),
 			hasAstEdit: this.session.settings.get("astEdit.enabled"),
 			hasSearch: this.session.settings.get("search.enabled"),
@@ -338,7 +340,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		}
 		lines.push(`Background job ${jobId} started: ${label}`);
 		lines.push("Result will be delivered automatically when complete.");
-		lines.push(`Use \`job\` (with \`poll\` or \`cancel\`) or \`read jobs://${jobId}\` if needed.`);
+		lines.push(
+			this.session.hasUI
+				? `Do not poll it with \`job\`; end your turn if you need the result. Inspect with \`read jobs://${jobId}\`.`
+				: `Use \`job\` (with \`poll\` or \`cancel\`) or \`read jobs://${jobId}\` if needed.`,
+		);
 		return {
 			content: [{ type: "text", text: lines.join("\n") }],
 			details,
@@ -420,6 +426,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				}
 			},
 			{
+				background: options.startBackgrounded,
 				onProgress: async (text, details) => {
 					latestText = text;
 					await options.onUpdate?.({
@@ -437,6 +444,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			getLatestText: () => latestText,
 			setBackgrounded: (nextBackgrounded: boolean) => {
 				backgrounded = nextBackgrounded;
+				if (nextBackgrounded) manager.setBackground(jobId);
 			},
 		};
 	}
@@ -516,6 +524,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// or the dedicated-tool command that follows the directory change.
 		if (this.session.settings.get("bashInterceptor.enabled")) {
 			const rules = this.session.settings.getBashInterceptorRules();
+			// `job` is discoverable, so it is often inactive; count it as available whenever background
+			// jobs exist. A command run with `async: true` is already a background job, so it may sleep.
+			const availableTools = [...(ctx?.toolNames ?? [])];
+			if (this.session.asyncJobManager && !availableTools.includes("job")) availableTools.push("job");
+			const applicableRules = asyncRequested ? rules.filter(rule => rule.tool !== "job") : rules;
 			// Strip any leading `cd <path> &&` wrapper so the dedicated-tool command
 			// that follows is still matched even when the `cwd` param was provided
 			// (in which case the cwd-normalization above is skipped).
@@ -527,8 +540,11 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				new Set([rawCommand, command, stripLeadingCd(rawCommand), stripLeadingCd(command)]),
 			);
 			for (const commandToCheck of commandsToCheck) {
-				const interception = checkBashInterception(commandToCheck, ctx?.toolNames ?? [], rules);
+				const interception = checkBashInterception(commandToCheck, availableTools, applicableRules);
 				if (interception.block) {
+					if (interception.suggestedTool && !ctx?.toolNames?.includes(interception.suggestedTool)) {
+						await this.session.activateDiscoveredTools?.([interception.suggestedTool]);
+					}
 					throw new ToolError(interception.message ?? "Command blocked");
 				}
 			}

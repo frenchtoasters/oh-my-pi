@@ -8,6 +8,7 @@
 
 ### Added
 
+- Added a background jobs panel above the input in interactive mode. It lists each running background job with its id, elapsed time, and command, and stays in place while you keep chatting. Bash commands that finish before they are moved to the background do not appear
 - Added `docs/context-folding.md` (setting, tools, session integration, and how to update the vendored kernel with `bun scripts/sync-acp-kernel.ts`) and the billion-context and acp-kernel attribution in the package README
 - Added the `compress`, `decompress`, `search_context`, and `acp_status` tools. They are added to the default tool list when `contextFold.enabled` is on: the model folds message ranges into its own summaries, restores a block's original content, searches folded blocks, and lists compressible ranges. The kernel's nudge is sent as a hidden trailing message when it asks the model to fold. Threshold and idle auto-compaction are skipped while folding is on; overflow recovery still compacts
 - Added the `contextFold.enabled` setting (default off). When on, every model request runs through the vendored acp-kernel. The kernel adds `<acp>` ref tags to user text, replaces folded ranges with their summaries, and records its state in `context-fold-state` session entries so folds survive reload, tree navigation, and session switches. Requests still carry the session id
@@ -26,6 +27,9 @@
 
 ### Changed
 
+- Changed `job` polling to wait in one call until every polled job finishes, so the chat shows one entry that updates in place instead of a new entry every 30 seconds. The call returns early when a polled job fails or you send a steering message. `async.pollWaitDuration` has a new default, `until-done`; the old values still set a time limit. The `job` tool prompt now tells the model to wait on remote or external work with one blocking background command instead of repeated `sleep` and check commands
+- Changed background job guidance in interactive mode: the bash, task, and `job` tool prompts now tell the model to end its turn instead of calling `job` with `poll` to wait. The finished job's result arrives as a follow-up message and resumes the conversation. Print and RPC modes keep the `poll` guidance
+- Changed the bash interceptor to block commands that start with a wait of 10 seconds or more (`sleep 60; kubectl get pods`, `ssh host 'sleep 120; tail log'`) and point the model to the `job` tool. Shorter sleeps, `while ...; do sleep N; done` loops, and commands run with `async: true` are still allowed. The rule applies only when background jobs are enabled, and it activates the `job` tool if tool discovery had hidden it
 - Changed agent session disposal to kill background jobs first and discard their results instead of delivering them
 - Updated PR checkout to reuse `hashPath`-based worktree roots when creating and scanning worktrees for cleanup
 - Updated `worktree` cleanup logic to gracefully prune parent git metadata after removing worktree directories
@@ -34,6 +38,7 @@
 
 ### Fixed
 
+- Fixed the chat line for a finished background job always showing a green "completed" mark. A failed job now shows "Background job failed" in red, the line includes the job's command, and the duration stops at the time the job finished
 - Fixed `read` on RSS and Atom feed URLs listing every entry as "Untitled" with no summary, and RSS entries with no link. The feed parser now reads feeds as XML
 - Fixed the bash tool prompt and system prompt telling the model to call `read` with `offset` and `limit`, which `read` does not accept. They now show the `file:A-B` path selector
 - Fixed session title generation, compaction, and branch summary requests being sent without the session ID. LiteLLM now groups these requests with the rest of the session instead of giving each one its own session.

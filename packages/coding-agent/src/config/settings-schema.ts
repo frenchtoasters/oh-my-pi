@@ -215,6 +215,14 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 		message: 'Use the `read` tool with a line range in the path instead of sed -n, e.g. read(path="file:50-150").',
 	},
 	{
+		// Waits of 10s or more at the start of a command, locally or as the first command over ssh.
+		// Short sleeps (startup races) and `while ...; do sleep N; done` loops are allowed.
+		pattern: "^\\s*(ssh\\s+[^'\"]*['\"]\\s*)?sleep\\s+(\\d{2,}(\\.\\d+)?s?|\\d+(\\.\\d+)?[mhd])(\\s|;|&|\\||$)",
+		tool: "job",
+		message:
+			"Use a background job to wait instead of sleep. Run one command that blocks until the work is done, such as `while kill -0 <pid>; do sleep 10; done` (or the same inside `ssh host '...'`), in the background with a `timeout` long enough for the work. Its result is delivered when it finishes; see the `job` tool for how to wait on it.",
+	},
+	{
 		pattern: "^\\s*sed\\s+(-i|--in-place)",
 		tool: "edit",
 		message: "Use the `edit` tool instead of sed -i. It provides diff preview and fuzzy matching.",
@@ -2027,18 +2035,20 @@ export const SETTINGS_SCHEMA = {
 
 	"async.pollWaitDuration": {
 		type: "enum",
-		values: ["5s", "10s", "30s", "1m", "5m"] as const,
-		default: "30s",
+		values: ["5s", "10s", "30s", "1m", "5m", "until-done"] as const,
+		default: "until-done",
 		ui: {
 			tab: "tools",
 			label: "Poll Wait Duration",
-			description: "How long the poll tool waits for background job updates before returning the current state",
+			description:
+				"How long one job poll waits before returning. Until done keeps one chat entry open until the jobs finish, a job fails, or you send a message",
 			options: [
 				{ value: "5s", label: "5 seconds" },
 				{ value: "10s", label: "10 seconds" },
-				{ value: "30s", label: "30 seconds", description: "Default" },
+				{ value: "30s", label: "30 seconds" },
 				{ value: "1m", label: "1 minute" },
 				{ value: "5m", label: "5 minutes" },
+				{ value: "until-done", label: "Until done", description: "Default" },
 			],
 		},
 	},

@@ -1,10 +1,16 @@
 Manages background jobs: poll to wait for completion, cancel to stop running jobs.
 
-You **MUST** use the `job` tool (in a loop, if necessary) instead of manually reading in a loop or issuing sleep commands.
+You **MUST NOT** use `sleep` commands, `read jobs://` loops, or repeated status checks to wait for background jobs.
 
-Pass `poll` to wait for one or more background jobs to finalize. If the timeout elapses before any job changes state, it returns the current snapshot (still-running jobs and any already-completed deliveries) without erroring — call `job` again to keep waiting. Calling with no `poll` and no `cancel` waits on every running background job.
+{{#if hasUI}}
+The user sees running jobs in a panel above the input, and each job's result is delivered to you as a follow-up message when it finishes. To wait for a result, end your turn; you will be resumed with it. You **SHOULD NOT** call `poll` just to wait, because it blocks the conversation. Use `poll` only when you have nothing else to do in this turn and the user asked you to wait.
+{{else}}
+Pass `poll` to wait for one or more background jobs. One call waits until every polled job has finished, so you **SHOULD** make one call, not a loop. It returns early when a polled job fails, the user sends a message, or the user's configured poll limit elapses; the result says which jobs are still running. Calling with no `poll` and no `cancel` waits on every running background job.
+{{/if}}
 
-You **MUST NOT** poll the same job repeatedly without evidence of progress. Between calls, inspect `read jobs://<id>` to confirm new output or activity. If a job is stalled, has hung, or is producing nothing useful, cancel it via `cancel` and try a different approach instead of waiting indefinitely.
+To wait on something omp did not start (a remote process, a deploy, a file appearing), start one background bash command that blocks until it is done, such as `ssh host 'while kill -0 <pid> 2>/dev/null; do sleep 10; done'`. You **MUST NOT** repeat `sleep N; check` bash calls.
+
+If a job looks stalled, inspect `read jobs://<id>` for new output. If it has hung or is producing nothing useful, cancel it via `cancel` and try a different approach.
 
 Pass `cancel` to stop one or more running background jobs (started via async tool execution or bash auto-backgrounding). You **SHOULD** cancel jobs that are no longer needed or stuck. You **MAY** inspect jobs first with `read jobs://` or `read jobs://<job-id>`.
 

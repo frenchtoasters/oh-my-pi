@@ -944,7 +944,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 					if (asyncJobManager!.isDeliverySuppressed(jobId)) return;
 
 					const message = prompt.render(asyncResultTemplate, { jobId, result: formattedResult });
-					const durationMs = job ? Math.max(0, Date.now() - job.startTime) : undefined;
+					const durationMs = job ? Math.max(0, (job.endTime ?? Date.now()) - job.startTime) : undefined;
 					await session.sendCustomMessage(
 						{
 							customType: "async-result",
@@ -955,6 +955,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 								jobId,
 								type: job?.type,
 								label: job?.label,
+								status: job?.status,
 								durationMs,
 							},
 						},
@@ -1050,6 +1051,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 					attribution: "agent",
 					timestamp: Date.now(),
 				}),
+			hasQueuedSteering: () => (session?.getQueuedMessages().steering.length ?? 0) > 0,
 			peekQueueInvoker: () => session.peekQueueInvoker(),
 			allocateOutputArtifact: async toolType => {
 				try {
